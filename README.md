@@ -36,8 +36,9 @@ aren't in it: Ipopt doesn't build for WebAssembly.
 
 ## CI
 
-The build job checks out `paperboatlab/paperboat` and runs the engine's tests with this
-toolkit overlaid; the validate job checks `toolkit.toml`; the docs step builds the docs site as the org site does.
+The build job checks out `paperboatlab/simplicial` and runs the engine's tests with this
+toolkit overlaid; the validate job checks `toolkit.toml`; the plugin job installs it on an installed engine. The org
+site (paperboatlab.github.io) builds the docs.
 The wasm jobs build `optimization.wasm` on amd64 and arm64, check that the two are the same bytes and that
 they give the native build's results on `examples/` and `wasm/problems/`, and attach it to a tag's release.
 
