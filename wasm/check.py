@@ -3,7 +3,7 @@
 module, in Wasmtime with the station engine's config (paperboat's module_cache_wasmtime.cpp), and write each result
 JSON without its solve_time to <out.jsonl>, one per line, as the toolkit's paperboat_optimization_abi
 (tests/abi_main.cpp) writes the native build's. What the solver prints goes to stdout. Needs `pip install
-wasmtime==48.0.0`."""
+--require-hashes -r wasm/requirements.txt` (wasmtime 48.0.0)."""
 
 import json
 import sys

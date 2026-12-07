@@ -6,7 +6,8 @@
 //   ptr = pb_opt_alloc(n)                      memory for n bytes of problem JSON, written by the host
 //   out = pb_opt_solve(kind, ptr, n)           kind 0 = LP, 1 = QP; returns the result JSON, NUL-terminated
 //   pb_opt_result_size()                       its length in bytes
-//   pb_opt_free(ptr)                           the problem's memory (the result stays until the next solve)
+//   pb_opt_free(ptr)                           the problem's memory, which the host frees after every solve, an
+//                                              error's too (the result stays until the next solve)
 //   pb_opt_abi()                               1: this ABI
 //
 // The problem is the toolkit's fmincon-shaped JSON (docs/problems.rst), plus optional "x0" (a warm start) and in

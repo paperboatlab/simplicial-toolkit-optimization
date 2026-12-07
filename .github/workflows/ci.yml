@@ -39,8 +39,11 @@ jobs:
           test -x "$abi"
           mkdir -p "$RUNNER_TEMP/abi"
           for kind in qp lp; do
-            "$abi" "$kind" "$RUNNER_TEMP/abi/$kind.jsonl" examples/*/*."$kind".json wasm/problems/*."$kind".json > /dev/null || true
+            set -- examples/*/*."$kind".json wasm/problems/*."$kind".json
+            "$abi" "$kind" "$RUNNER_TEMP/abi/$kind.jsonl" "$@" > /dev/null || true  # malformed.qp.json: an error, said in its line
+            test "$(wc -l < "$RUNNER_TEMP/abi/$kind.jsonl")" -eq "$#"  # a line per problem: never an empty comparison
           done
+          grep -q '"error"' "$RUNNER_TEMP/abi/qp.jsonl"
           cat "$RUNNER_TEMP/abi"/*.jsonl
       - uses: actions/upload-artifact@v4
         with:
@@ -115,12 +118,15 @@ jobs:
           path: ${{ runner.temp }}/native
       - name: The same results as the native build
         run: |
-          pip install -q wasmtime==48.0.0
+          pip install -q --require-hashes -r wasm/requirements.txt
           mkdir -p "$RUNNER_TEMP/abi"
           for kind in qp lp; do
-            python3 wasm/check.py "$RUNNER_TEMP/out/optimization.wasm" "$kind" "$RUNNER_TEMP/abi/$kind.jsonl" \
-              examples/*/*."$kind".json wasm/problems/*."$kind".json > /dev/null || true
+            set -- examples/*/*."$kind".json wasm/problems/*."$kind".json
+            python3 wasm/check.py "$RUNNER_TEMP/out/optimization.wasm" "$kind" "$RUNNER_TEMP/abi/$kind.jsonl" "$@" > /dev/null || true
+            test "$(wc -l < "$RUNNER_TEMP/abi/$kind.jsonl")" -eq "$#"
+            test "$(wc -l < "$RUNNER_TEMP/native/$kind.jsonl")" -eq "$#"
           done
+          grep -q '"error"' "$RUNNER_TEMP/abi/qp.jsonl"
           diff -u "$RUNNER_TEMP/native" "$RUNNER_TEMP/abi"
       - uses: actions/upload-artifact@v4
         with:

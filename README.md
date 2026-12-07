@@ -25,7 +25,7 @@ result's JSON out.
 
 ```sh
 wasm/build.sh            # in paperboat's pinned build image (podman or docker): wasm/out/optimization.wasm, its sha256
-pip install wasmtime==48.0.0
+pip install --require-hashes -r wasm/requirements.txt
 wasm/check.py wasm/out/optimization.wasm qp out.jsonl examples/opt-01-beam-sizing/beam.qp.json
 ```
 
