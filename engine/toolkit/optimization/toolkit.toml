@@ -1,6 +1,6 @@
 # Optional optimization toolkit. Its CMakeLists finds or fetches OSQP, and the station
 # explicitly registers `optimization::register_optimization` when it links this package.
 name = "optimization"
-version = "0.1.1"
+version = "0.2.2"
 optional = true
 register = ["register_optimization"]
