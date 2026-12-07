@@ -3,6 +3,7 @@ name: ci
 on:
   push:
     branches: [main, dev]
+    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -26,6 +27,20 @@ jobs:
         run: cmake --build paperboat/engine/build
       - name: Test
         run: ctest --test-dir paperboat/engine/build --output-on-failure
+      # The C ABI natively, on the problems optimization.wasm is checked on (the wasm job compares the two)
+      - name: The C ABI's results, native
+        run: |
+          abi=$(find paperboat/engine/build -name paperboat_optimization_abi -type f | head -1)
+          test -x "$abi"
+          mkdir -p "$RUNNER_TEMP/abi"
+          for kind in qp lp; do
+            "$abi" "$kind" "$RUNNER_TEMP/abi/$kind.jsonl" examples/*/*."$kind".json wasm/problems/*."$kind".json > /dev/null || true
+          done
+          cat "$RUNNER_TEMP/abi"/*.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abi-native
+          path: ${{ runner.temp }}/abi
       # The toolkit's docs site, as the org site (paperboatlab.github.io) builds it: its pages, and a
       # page per block from the catalog this build dumps. Warnings are errors.
       - uses: actions/setup-python@v5
@@ -75,3 +90,66 @@ jobs:
           "$RUNNER_TEMP/pb/bin/paperboat" toolkit list optimization | grep -q "optimization/"
           python3 -m pip install -q --user --break-system-packages websockets jsonschema
           "$RUNNER_TEMP/pb/bin/paperboat" check opt-01   # its example, built against the SDK and this plugin
+
+  # optimization.wasm (wasm/): the QP and LP solves for JulixOptim.jl (paperboatlab/paperboat#260), built in
+  # paperboat's pinned build image on both architectures. It must be the same bytes on both, and give the native
+  # build's results (the build job's) in Wasmtime with the station engine's config.
+  wasm:
+    name: optimization.wasm (${{ matrix.arch }})
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          CONTAINER_ENGINE=docker wasm/build.sh "$RUNNER_TEMP/out" | tee "$RUNNER_TEMP/out/optimization.wasm.sha256"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: abi-native
+          path: ${{ runner.temp }}/native
+      - name: The same results as the native build
+        run: |
+          pip install -q wasmtime==48.0.0
+          mkdir -p "$RUNNER_TEMP/abi"
+          for kind in qp lp; do
+            python3 wasm/check.py "$RUNNER_TEMP/out/optimization.wasm" "$kind" "$RUNNER_TEMP/abi/$kind.jsonl" \
+              examples/*/*."$kind".json wasm/problems/*."$kind".json > /dev/null || true
+          done
+          diff -u "$RUNNER_TEMP/native" "$RUNNER_TEMP/abi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: optimization-wasm-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+
+  wasm-release:
+    name: optimization.wasm, the same on both and released
+    needs: wasm
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: optimization-wasm-*
+      - name: The same bytes on amd64 and arm64
+        run: |
+          sha256sum optimization-wasm-*/optimization.wasm
+          cmp optimization-wasm-amd64/optimization.wasm optimization-wasm-arm64/optimization.wasm
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd optimization-wasm-amd64
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" optimization.wasm optimization.wasm.sha256 -R "$GITHUB_REPOSITORY" --clobber

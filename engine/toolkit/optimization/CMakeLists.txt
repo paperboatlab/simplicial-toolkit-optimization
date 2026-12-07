@@ -54,4 +54,7 @@ if(PAPERBOAT_BUILD_TESTS)
   target_include_directories(paperboat_optimization_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(paperboat_optimization_tests PRIVATE paperboat_toolkit_optimization Catch2::Catch2WithMain)
   add_test(NAME paperboat_optimization_tests COMMAND paperboat_optimization_tests)
+  # The C ABI that optimization.wasm exports (wasm/), built natively: CI compares its results with the module's.
+  add_executable(paperboat_optimization_abi src/abi.cpp tests/abi_main.cpp)
+  target_link_libraries(paperboat_optimization_abi PRIVATE paperboat_toolkit_optimization)
 endif()

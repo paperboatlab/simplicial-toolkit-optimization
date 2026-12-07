@@ -136,6 +136,10 @@ class NlpWorkspace {
 // key and the shape that does not fit.
 Problem read_problem(const std::string& file, bool quadratic);
 
+// The same, from the problem's JSON text; `at` names it in errors. JulixOptim's module (wasm/) reads its
+// problems this way.
+Problem parse_problem(const std::string& text, bool quadratic, const std::string& at = "problem");
+
 // A reusable OSQP workspace. Same dimensions and sparsity: update the values, keep the
 // factorization, warm-start from `x0` or the last solution. A changed shape rebuilds it.
 class Workspace {

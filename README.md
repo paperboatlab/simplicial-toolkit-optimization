@@ -16,10 +16,29 @@ params come from the catalog, so write only what the catalog can't say.
 paperboat toolkit install optimization --repo https://github.com/paperboatlab/simplicial-toolkit-optimization.git
 ```
 
+## optimization.wasm
+
+The toolkit's QP and LP solves, the same code (`src/solver.cpp`, OSQP), as a WebAssembly module
+for [JulixOptim.jl](https://github.com/paperboatlab/JulixOptim.jl), so Julix and Simplicial give the
+same answers (paperboatlab/paperboat#260). Its C ABI is `src/abi.cpp`: the problem's JSON in, the
+result's JSON out.
+
+```sh
+wasm/build.sh            # in paperboat's pinned build image (podman or docker): wasm/out/optimization.wasm, its sha256
+pip install wasmtime==48.0.0
+wasm/check.py wasm/out/optimization.wasm qp out.jsonl examples/opt-01-beam-sizing/beam.qp.json
+```
+
+The module is the same bytes on every machine: the build image is pinned by digest and the build is
+offline. Each release tag attaches `optimization.wasm` and its sha256. Nonlinear programs (`nlp`)
+aren't in it: Ipopt doesn't build for WebAssembly.
+
 ## CI
 
 The build job checks out `paperboatlab/paperboat` and runs the engine's tests with this
 toolkit overlaid; the validate job checks `toolkit.toml`; the docs step builds the docs site as the org site does.
+The wasm jobs build `optimization.wasm` on amd64 and arm64, check that the two are the same bytes and that
+they give the native build's results on `examples/` and `wasm/problems/`, and attach it to a tag's release.
 
 ## Licence
 

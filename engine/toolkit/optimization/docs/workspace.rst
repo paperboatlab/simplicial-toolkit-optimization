@@ -15,3 +15,10 @@ solution. The control toolkit's ``mpc`` uses ``Workspace::solve`` rather than co
    opt::Problem problem = opt::read_problem("cart_pole.dyn.json", true);
    auto result = workspace.solve(problem);
    // Next step: update problem.q/problem.A and solve again. Same shape: warm start.
+
+``opt::parse_problem(text, quadratic)`` reads the same problem from its JSON text instead of a file.
+
+From Julia, and any other host that runs WebAssembly, the same QP and LP solves are in
+``optimization.wasm`` (the repository's ``wasm/`` folder): a C ABI, ``src/abi.cpp``, that takes the
+problem's JSON and returns the result's, built with the engine's WebAssembly flags in Paperboat's
+pinned build image. `JulixOptim.jl <https://github.com/paperboatlab/JulixOptim.jl>`_ runs it.

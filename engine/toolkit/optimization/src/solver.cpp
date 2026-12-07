@@ -101,45 +101,35 @@ Csc full_csc(const Matrix& matrix, std::size_t columns) {
   return out;
 }
 
-}  // namespace
-
-Problem read_problem(const std::string& file, bool quadratic) {
-  if (file.empty()) throw std::runtime_error("needs a file: a JSON problem");
-  std::ifstream in(file);
-  if (!in) throw std::runtime_error("cannot open " + file);
-  nlohmann::json doc;
-  try {
-    in >> doc;
-  } catch (const nlohmann::json::exception& err) {
-    throw std::runtime_error(file + ": " + err.what());
-  }
-  if (!doc.is_object()) throw std::runtime_error(file + ": the problem must be a JSON object");
+// The problem in `doc`, named `at` in errors: a file read by read_problem, or JSON text (parse_problem).
+Problem problem_of(const nlohmann::json& doc, bool quadratic, const std::string& at) {
+  if (!doc.is_object()) throw std::runtime_error(at + ": the problem must be a JSON object");
 
   Problem problem;
   if (doc.contains("options") && doc["options"].is_object() && doc["options"].contains("display"))
     problem.display = doc["options"]["display"].get<std::string>();
-  const Matrix matrix = doc.contains("H") ? rows_of(doc, "H", file) :
-                        doc.contains("P") ? rows_of(doc, "P", file) : Matrix{};
-  const Vector linear = doc.contains("f") ? vector_of(doc, "f", file) :
-                        doc.contains("q") ? vector_of(doc, "q", file) :
-                        doc.contains("c") ? vector_of(doc, "c", file) : Vector{};
+  const Matrix matrix = doc.contains("H") ? rows_of(doc, "H", at) :
+                        doc.contains("P") ? rows_of(doc, "P", at) : Matrix{};
+  const Vector linear = doc.contains("f") ? vector_of(doc, "f", at) :
+                        doc.contains("q") ? vector_of(doc, "q", at) :
+                        doc.contains("c") ? vector_of(doc, "c", at) : Vector{};
 
   if (quadratic) {
     problem.P = matrix;
     problem.q = linear;
-    if (problem.P.empty()) throw std::runtime_error(file + ": a QP needs \"H\" (n rows) or \"P\"");
-    if (problem.q.empty()) throw std::runtime_error(file + ": a QP needs \"f\" (n numbers) or \"q\"");
+    if (problem.P.empty()) throw std::runtime_error(at + ": a QP needs \"H\" (n rows) or \"P\"");
+    if (problem.q.empty()) throw std::runtime_error(at + ": a QP needs \"f\" (n numbers) or \"q\"");
     problem.variables = problem.q.size();
     if (problem.P.size() != problem.variables)
-      throw std::runtime_error(file + ": \"H\" has " + std::to_string(problem.P.size()) + " rows, expected " +
+      throw std::runtime_error(at + ": \"H\" has " + std::to_string(problem.P.size()) + " rows, expected " +
                                std::to_string(problem.variables));
     for (const auto& row : problem.P)
       if (row.size() != problem.variables)
-        throw std::runtime_error(file + ": every row of \"H\" needs " + std::to_string(problem.variables) + " numbers");
+        throw std::runtime_error(at + ": every row of \"H\" needs " + std::to_string(problem.variables) + " numbers");
   } else {
-    if (!matrix.empty()) throw std::runtime_error(file + ": an LP is linear; \"H\" belongs to a QP");
+    if (!matrix.empty()) throw std::runtime_error(at + ": an LP is linear; \"H\" belongs to a QP");
     problem.q = linear;
-    if (problem.q.empty()) throw std::runtime_error(file + ": an LP needs \"f\" (n numbers) or \"c\"");
+    if (problem.q.empty()) throw std::runtime_error(at + ": an LP needs \"f\" (n numbers) or \"c\"");
     problem.variables = problem.q.size();
   }
 
@@ -147,18 +137,18 @@ Problem read_problem(const std::string& file, bool quadratic) {
   const bool fmincon = doc.contains("H") || doc.contains("f") || doc.contains("b") ||
                        doc.contains("Aeq") || doc.contains("beq") || doc.contains("lb") || doc.contains("ub");
   if (!fmincon) {
-    problem.A = rows_of(doc, "A", file);
+    problem.A = rows_of(doc, "A", at);
     problem.constraints = problem.A.size();
     if (!problem.A.empty())
       for (const auto& row : problem.A)
         if (row.size() != problem.variables)
-          throw std::runtime_error(file + ": every row of \"A\" needs " + std::to_string(problem.variables) + " numbers");
-    problem.l = vector_of(doc, "l", file);
-    problem.u = vector_of(doc, "u", file);
+          throw std::runtime_error(at + ": every row of \"A\" needs " + std::to_string(problem.variables) + " numbers");
+    problem.l = vector_of(doc, "l", at);
+    problem.u = vector_of(doc, "u", at);
     if (!problem.l.empty() && problem.l.size() != problem.constraints)
-      throw std::runtime_error(file + ": \"l\" needs " + std::to_string(problem.constraints) + " numbers");
+      throw std::runtime_error(at + ": \"l\" needs " + std::to_string(problem.constraints) + " numbers");
     if (!problem.u.empty() && problem.u.size() != problem.constraints)
-      throw std::runtime_error(file + ": \"u\" needs " + std::to_string(problem.constraints) + " numbers");
+      throw std::runtime_error(at + ": \"u\" needs " + std::to_string(problem.constraints) + " numbers");
     problem.l.resize(problem.constraints, -OSQP_INFTY);
     problem.u.resize(problem.constraints, OSQP_INFTY);
     for (std::size_t i = 0; i < problem.constraints; ++i) {
@@ -168,24 +158,24 @@ Problem read_problem(const std::string& file, bool quadratic) {
     return problem;
   }
 
-  const Matrix A = rows_of(doc, "A", file);
-  const Matrix Aeq = rows_of(doc, "Aeq", file);
-  const Vector b = vector_of(doc, "b", file);
-  const Vector beq = vector_of(doc, "beq", file);
-  if (!A.empty() && b.empty()) throw std::runtime_error(file + ": fmincon \"A\" needs \"b\"");
-  if (!Aeq.empty() && beq.empty()) throw std::runtime_error(file + ": fmincon \"Aeq\" needs \"beq\"");
-  if (!b.empty() && b.size() != A.size()) throw std::runtime_error(file + ": \"b\" needs one number per row of \"A\"");
-  if (!beq.empty() && beq.size() != Aeq.size()) throw std::runtime_error(file + ": \"beq\" needs one number per row of \"Aeq\"");
+  const Matrix A = rows_of(doc, "A", at);
+  const Matrix Aeq = rows_of(doc, "Aeq", at);
+  const Vector b = vector_of(doc, "b", at);
+  const Vector beq = vector_of(doc, "beq", at);
+  if (!A.empty() && b.empty()) throw std::runtime_error(at + ": fmincon \"A\" needs \"b\"");
+  if (!Aeq.empty() && beq.empty()) throw std::runtime_error(at + ": fmincon \"Aeq\" needs \"beq\"");
+  if (!b.empty() && b.size() != A.size()) throw std::runtime_error(at + ": \"b\" needs one number per row of \"A\"");
+  if (!beq.empty() && beq.size() != Aeq.size()) throw std::runtime_error(at + ": \"beq\" needs one number per row of \"Aeq\"");
   for (const auto& row : A)
-    if (row.size() != problem.variables) throw std::runtime_error(file + ": every row of \"A\" needs " + std::to_string(problem.variables) + " numbers");
+    if (row.size() != problem.variables) throw std::runtime_error(at + ": every row of \"A\" needs " + std::to_string(problem.variables) + " numbers");
   for (const auto& row : Aeq)
-    if (row.size() != problem.variables) throw std::runtime_error(file + ": every row of \"Aeq\" needs " + std::to_string(problem.variables) + " numbers");
+    if (row.size() != problem.variables) throw std::runtime_error(at + ": every row of \"Aeq\" needs " + std::to_string(problem.variables) + " numbers");
 
   auto bound = [&](const char* key, double missing) {
-    Vector v = vector_of(doc, key, file);
+    Vector v = vector_of(doc, key, at);
     if (v.empty()) return Vector(problem.variables, missing);
     if (v.size() != problem.variables)
-      throw std::runtime_error(file + ": \"" + key + "\" needs " + std::to_string(problem.variables) + " numbers");
+      throw std::runtime_error(at + ": \"" + key + "\" needs " + std::to_string(problem.variables) + " numbers");
     for (double& value : v) if (std::isnan(value)) value = missing;
     return v;
   };
@@ -215,6 +205,31 @@ Problem read_problem(const std::string& file, bool quadratic) {
     }
   }
   return problem;
+}
+
+}  // namespace
+
+Problem read_problem(const std::string& file, bool quadratic) {
+  if (file.empty()) throw std::runtime_error("needs a file: a JSON problem");
+  std::ifstream in(file);
+  if (!in) throw std::runtime_error("cannot open " + file);
+  nlohmann::json doc;
+  try {
+    in >> doc;
+  } catch (const nlohmann::json::exception& err) {
+    throw std::runtime_error(file + ": " + err.what());
+  }
+  return problem_of(doc, quadratic, file);
+}
+
+Problem parse_problem(const std::string& text, bool quadratic, const std::string& at) {
+  nlohmann::json doc;
+  try {
+    doc = nlohmann::json::parse(text);
+  } catch (const nlohmann::json::exception& err) {
+    throw std::runtime_error(at + ": " + err.what());
+  }
+  return problem_of(doc, quadratic, at);
 }
 
 namespace {
