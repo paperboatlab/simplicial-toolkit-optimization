@@ -50,6 +50,41 @@ jobs:
           name: abi-native
           path: ${{ runner.temp }}/abi
 
+  # The examples as a package delivers them (paperboat#296): `paperboat example check` builds each station against a
+  # Simplicial checkout, runs it headless and compares the run with its expected.json (example.toml's [[check]]).
+  # paperboat is pinned at the commit that added `example check` (paperboat#401) until a release has it.
+  examples:
+    name: Examples (paperboat example check)
+    runs-on: ubuntu-24.04
+    env:
+      PAPERBOAT_REF: da0bfc07df5209c3919d23711ab9e8bdf2412b61
+      CXX: g++-14
+      CC: gcc-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: paperboatlab/simplicial
+          ref: main
+          path: .simplicial
+      - uses: actions/checkout@v4
+        with:
+          repository: paperboatlab/paperboat
+          ref: ${{ env.PAPERBOAT_REF }}
+          path: .paperboat
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build cmake g++-14 nlohmann-json3-dev coinor-libipopt-dev
+      - name: The paperboat CLI
+        run: |
+          cmake -S .paperboat -B "$RUNNER_TEMP/pb" -G Ninja -DCMAKE_BUILD_TYPE=Release -DPAPERBOAT_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/pb" --target paperboat
+      - name: example check, every example
+        env:
+          SIMPLICIAL_DIR: ${{ github.workspace }}/.simplicial
+          PAPERBOAT_HOME: ${{ runner.temp }}/home
+        run: |
+          "$RUNNER_TEMP/pb/paperboat" example check examples/* --strict
+
   validate:
     name: Validate toolkit files
     runs-on: ubuntu-24.04
