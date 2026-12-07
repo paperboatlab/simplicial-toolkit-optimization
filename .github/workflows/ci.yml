@@ -150,6 +150,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd optimization-wasm-amd64
+          # and as a tarball, which Julia's Artifacts.toml can name (JulixOptim.jl): its tree hash is the module's
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - optimization.wasm | gzip -n > optimization-wasm.tar.gz
+          sha256sum optimization-wasm.tar.gz | cut -d' ' -f1 > optimization-wasm.tar.gz.sha256
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes ""
-          gh release upload "$GITHUB_REF_NAME" optimization.wasm optimization.wasm.sha256 -R "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$GITHUB_REF_NAME" optimization.wasm optimization.wasm.sha256 optimization-wasm.tar.gz \
+            optimization-wasm.tar.gz.sha256 -R "$GITHUB_REPOSITORY" --clobber

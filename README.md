@@ -30,7 +30,8 @@ wasm/check.py wasm/out/optimization.wasm qp out.jsonl examples/opt-01-beam-sizin
 ```
 
 The module is the same bytes on every machine: the build image is pinned by digest and the build is
-offline. Each release tag attaches `optimization.wasm` and its sha256. Nonlinear programs (`nlp`)
+offline. Each release tag attaches `optimization.wasm` and `optimization-wasm.tar.gz` (the same, for Julia's
+`Artifacts.toml`), each with its sha256. Nonlinear programs (`nlp`)
 aren't in it: Ipopt doesn't build for WebAssembly.
 
 ## CI
