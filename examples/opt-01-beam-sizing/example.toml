@@ -1,0 +1,20 @@
+# paperboat's example manifest (paperboat docs/technical/examples.rst): `paperboat example check` builds the
+# station against a simplicial checkout ($SIMPLICIAL_DIR), runs it headless and compares the run with expected.json
+# (the file `simplicial check` reads). In this repository the station finds the toolkit two folders up; installed from
+# the optimization package, it is the toolkit installed in that checkout.
+kind = "simplicial"
+app = "simplicial"
+name = "Beam sizing (QP)"
+description = "A quadratic program solved as one step in a Step flow: OSQP, the optimization toolkit"
+
+[[check]]
+name = "starter"
+requires = ["cmake"]
+build = [
+  ["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release", "-DPAPERBOAT_ENGINE_DIR={simplicial}/engine"],
+  ["cmake", "--build", "build", "--target", "paperboat-opt-beam"],
+]
+run = ["build/paperboat-opt-beam", "--run"]
+timeout = 1800   # seconds per command: the build compiles the engine
+output = "simplicial"
+golden = "expected.json"
