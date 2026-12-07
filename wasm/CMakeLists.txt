@@ -1,0 +1,46 @@
+# optimization.wasm (paperboat#260): the toolkit's QP and LP solves (src/solver.cpp, OSQP) behind a small C ABI
+# (src/abi.cpp), as a WASI reactor that JulixOptim.jl runs in Wasmtime. Built by wasm/build.sh in paperboat's
+# pinned build image, against the engine's WebAssembly SDK there (PAPERBOAT_SDK) with its flags
+# (paperboat::wasm_options: C++ exceptions in the new encoding, no contracted multiply-add), offline: OSQP comes from
+# OSQP_TARBALL, checked against the same sha256 as the native toolkit's, and its QDLDL (v0.1.8, which OSQP clones
+# by tag) from QDLDL_TARBALL.
+cmake_minimum_required(VERSION 3.25)
+project(optimization_wasm LANGUAGES C CXX)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  message(FATAL_ERROR "optimization.wasm is WebAssembly: configure with wasi-sdk's toolchain (wasm/build.sh)")
+endif()
+set(PAPERBOAT_SDK "" CACHE PATH "The engine's WebAssembly SDK (the build image's PAPERBOAT_SDK)")
+set(OSQP_TARBALL "" CACHE FILEPATH "OSQP v1.0.0's source tarball")
+set(QDLDL_TARBALL "" CACHE FILEPATH "QDLDL v0.1.8's source tarball")
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)  # the SDK is outside wasi-sdk's sysroot
+find_package(Paperboat CONFIG REQUIRED PATHS "${PAPERBOAT_SDK}" NO_DEFAULT_PATH)
+
+# No path of the machine that built it in the module, and OSQP's C with the engine's float rule too.
+set(toolkit "${CMAKE_CURRENT_SOURCE_DIR}/../engine/toolkit/optimization")
+get_filename_component(toolkit "${toolkit}" ABSOLUTE)
+add_compile_options(-ffp-contract=off "-ffile-prefix-map=${toolkit}=/optimization" "-ffile-prefix-map=${CMAKE_BINARY_DIR}=/build")
+
+include(FetchContent)
+set(OSQP_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+set(OSQP_BUILD_STATIC_LIB ON CACHE BOOL "" FORCE)
+set(OSQP_BUILD_DEMO_EXE OFF CACHE BOOL "" FORCE)
+set(OSQP_BUILD_UNITTESTS OFF CACHE BOOL "" FORCE)
+set(OSQP_ENABLE_PRINTING ON CACHE BOOL "" FORCE)  # as the toolkit: display = "iter" prints the solver's table
+set(OSQP_ENABLE_INTERRUPT OFF CACHE BOOL "" FORCE)  # signals: none in WASI
+# Declared first, so OSQP's own declaration (a git clone of the tag) is not used
+FetchContent_Declare(qdldl URL "${QDLDL_TARBALL}"
+  URL_HASH SHA256=ecf113fd6ad8714f16289eb4d5f4d8b27842b6775b978c39def5913f983f6daa DOWNLOAD_EXTRACT_TIMESTAMP ON)
+FetchContent_Declare(osqp URL "${OSQP_TARBALL}"
+  URL_HASH SHA256=dd6a1c2e7e921485697d5e7cdeeb043c712526c395b3700601f51d472a7d8e48 DOWNLOAD_EXTRACT_TIMESTAMP ON)
+FetchContent_MakeAvailable(osqp)
+
+add_executable(optimization "${toolkit}/src/abi.cpp" "${toolkit}/src/solver.cpp")
+set_target_properties(optimization PROPERTIES SUFFIX ".wasm")
+target_include_directories(optimization PRIVATE "${toolkit}/include"
+  "$<TARGET_PROPERTY:paperboat::toolkit,INTERFACE_INCLUDE_DIRECTORIES>")
+target_link_libraries(optimization PRIVATE osqpstatic nlohmann_json::nlohmann_json paperboat::wasm_options)
+target_link_options(optimization PRIVATE -mexec-model=reactor)

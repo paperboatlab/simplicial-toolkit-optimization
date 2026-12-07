@@ -3,39 +3,52 @@ name: ci
 on:
   push:
     branches: [main, dev]
+    tags: ["v*"]
   pull_request:
 
 jobs:
   build:
-    name: Build optimization toolkit against paperboat
+    name: Build optimization toolkit against simplicial
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # the engine is Simplicial's (paperboat-legacy is private now), as the control toolkit's CI has it
       - uses: actions/checkout@v4
         with:
-          repository: paperboatlab/paperboat-legacy
-          ref: dev
-          path: paperboat
+          repository: paperboatlab/simplicial
+          ref: main
+          path: simplicial
       - name: Overlay the toolkit
-        run: cp -r engine/toolkit/optimization paperboat/engine/toolkit/optimization
+        run: cp -r engine/toolkit/optimization simplicial/engine/toolkit/optimization
       - name: Install build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build cmake g++ coinor-libipopt-dev
       - name: Configure
-        run: cmake -S paperboat/engine -B paperboat/engine/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPAPERBOAT_BUILD_TESTS=ON
+        run: cmake -S simplicial/engine -B simplicial/engine/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPAPERBOAT_BUILD_TESTS=ON
       - name: Build
-        run: cmake --build paperboat/engine/build
+        run: cmake --build simplicial/engine/build
+      # the toolkit registry is the platform's toolkits.toml (simplicial#163): a paperboat checkout beside Simplicial's
+      - name: Toolkit registry
+        run: git clone -q --depth 1 https://github.com/paperboatlab/paperboat.git paperboat
       - name: Test
-        run: ctest --test-dir paperboat/engine/build --output-on-failure
-      # The toolkit's docs site, as the org site (paperboatlab.github.io) builds it: its pages, and a
-      # page per block from the catalog this build dumps. Warnings are errors.
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Docs
+        # in Simplicial's sandbox, as its own tests require (scripts/test.sh)
+        run: BUILD_DIR=engine/build simplicial/scripts/test.sh
+      # The C ABI natively, on the problems optimization.wasm is checked on (the wasm job compares the two)
+      - name: The C ABI's results, native
         run: |
-          pip install sphinx shibuya
-          python3 paperboat/docs/site/build.py engine/toolkit/optimization/docs "$RUNNER_TEMP/docs" --name toolkits/optimization \
-            --engine paperboat/engine/build/tools/paperboat-catalog --blocks engine/toolkit/optimization/src/optimization
+          abi=$(find simplicial/engine/build -name paperboat_optimization_abi -type f | head -1)
+          test -x "$abi"
+          mkdir -p "$RUNNER_TEMP/abi"
+          for kind in qp lp; do
+            set -- examples/*/*."$kind".json wasm/problems/*."$kind".json
+            "$abi" "$kind" "$RUNNER_TEMP/abi/$kind.jsonl" "$@" > /dev/null || true  # malformed.qp.json: an error, said in its line
+            test "$(wc -l < "$RUNNER_TEMP/abi/$kind.jsonl")" -eq "$#"  # a line per problem: never an empty comparison
+          done
+          grep -q '"error"' "$RUNNER_TEMP/abi/qp.jsonl"
+          cat "$RUNNER_TEMP/abi"/*.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abi-native
+          path: ${{ runner.temp }}/abi
 
   validate:
     name: Validate toolkit files
@@ -47,31 +60,103 @@ jobs:
       - name: Check the public header is present
         run: test -f engine/toolkit/optimization/include/paperboat/toolkit/optimization.hpp && echo OK
 
-  # The path a user takes (paperboatlab/paperboat#354): paperboat installed as a release (shared engine and
-  # SDK), then `paperboat toolkit install` builds this toolkit as a plugin against it. No engine checkout.
+  # The path a user takes (paperboatlab/paperboat#354): the engine installed as a release (shared engine and
+  # SDK), then `toolkit install` builds this toolkit as a plugin against it. No engine checkout.
   plugin:
-    name: Install as a plugin on an installed paperboat
+    name: Install as a plugin on an installed simplicial
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          repository: paperboatlab/paperboat-legacy
-          ref: dev
-          path: paperboat
+          repository: paperboatlab/simplicial
+          ref: main
+          path: simplicial
       - name: Install build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build cmake g++ git coinor-libipopt-dev
-      - name: paperboat, installed as a release would be
+      - name: simplicial's engine, installed as a release would be
         run: |
-          cmake -S paperboat/engine -B "$RUNNER_TEMP/pb-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DPAPERBOAT_BUILD_TESTS=OFF
+          cmake -S simplicial/engine -B "$RUNNER_TEMP/pb-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DPAPERBOAT_BUILD_TESTS=OFF
           cmake --build "$RUNNER_TEMP/pb-build"
           cmake --install "$RUNNER_TEMP/pb-build" --prefix "$RUNNER_TEMP/pb"
-      - name: paperboat toolkit install optimization, from this checkout
+      # the toolkit registry is the platform's toolkits.toml (simplicial#163), as an installed paperboat has it
+      - name: Toolkit registry
+        run: git clone -q --depth 1 https://github.com/paperboatlab/paperboat.git "$RUNNER_TEMP/platform"
+      - name: toolkit install optimization, from this checkout
         env:
           PAPERBOAT_HOME: ${{ runner.temp }}/home
+          PAPERBOAT_DATA_DIR: ${{ runner.temp }}/platform
         run: |
-          cd "$RUNNER_TEMP"   # outside any checkout: the installed paperboat, as a user has it
-          "$RUNNER_TEMP/pb/bin/paperboat" toolkit install optimization --path "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/pb/bin/paperboat" toolkit list optimization | grep -q "optimization/"
-          python3 -m pip install -q --user --break-system-packages websockets jsonschema
-          "$RUNNER_TEMP/pb/bin/paperboat" check opt-01   # its example, built against the SDK and this plugin
+          cd "$RUNNER_TEMP"   # outside any checkout: the installed engine, as a user has it
+          "$RUNNER_TEMP/pb/bin/simplicial-engine" toolkit install optimization --path "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/pb/bin/simplicial-engine" toolkit list optimization | grep -q "optimization/"
+
+  # optimization.wasm (wasm/): the QP and LP solves for JulixOptim.jl (paperboatlab/paperboat#260), built in
+  # paperboat's pinned build image on both architectures. It must be the same bytes on both, and give the native
+  # build's results (the build job's) in Wasmtime with the station engine's config.
+  wasm:
+    name: optimization.wasm (${{ matrix.arch }})
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          CONTAINER_ENGINE=docker wasm/build.sh "$RUNNER_TEMP/out" | tee "$RUNNER_TEMP/out/optimization.wasm.sha256"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: abi-native
+          path: ${{ runner.temp }}/native
+      - name: The same results as the native build
+        run: |
+          pip install -q --require-hashes -r wasm/requirements.txt
+          mkdir -p "$RUNNER_TEMP/abi"
+          for kind in qp lp; do
+            set -- examples/*/*."$kind".json wasm/problems/*."$kind".json
+            python3 wasm/check.py "$RUNNER_TEMP/out/optimization.wasm" "$kind" "$RUNNER_TEMP/abi/$kind.jsonl" "$@" > /dev/null || true
+            test "$(wc -l < "$RUNNER_TEMP/abi/$kind.jsonl")" -eq "$#"
+            test "$(wc -l < "$RUNNER_TEMP/native/$kind.jsonl")" -eq "$#"
+          done
+          grep -q '"error"' "$RUNNER_TEMP/abi/qp.jsonl"
+          diff -u "$RUNNER_TEMP/native" "$RUNNER_TEMP/abi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: optimization-wasm-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+
+  wasm-release:
+    name: optimization.wasm, the same on both and released
+    needs: wasm
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: optimization-wasm-*
+      - name: The same bytes on amd64 and arm64
+        run: |
+          sha256sum optimization-wasm-*/optimization.wasm
+          cmp optimization-wasm-amd64/optimization.wasm optimization-wasm-arm64/optimization.wasm
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd optimization-wasm-amd64
+          # and as a tarball, which Julia's Artifacts.toml can name (JulixOptim.jl): its tree hash is the module's
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - optimization.wasm | gzip -n > optimization-wasm.tar.gz
+          sha256sum optimization-wasm.tar.gz | cut -d' ' -f1 > optimization-wasm.tar.gz.sha256
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" optimization.wasm optimization.wasm.sha256 optimization-wasm.tar.gz \
+            optimization-wasm.tar.gz.sha256 -R "$GITHUB_REPOSITORY" --clobber

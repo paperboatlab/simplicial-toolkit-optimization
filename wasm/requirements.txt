@@ -1,0 +1,8 @@
+# wasm/check.py's Wasmtime (the station runs 48.0.11; the Python package's nearest is 48.0.0), pinned by hash:
+# pip install --require-hashes -r wasm/requirements.txt. The wheels CI's runners take, and the source as a fallback.
+wasmtime==48.0.0 \
+    --hash=sha256:58544d539053dff7bd4cf30c40d7a540862d683013c0dfa6ba46a063f5b682f7 \
+    --hash=sha256:26fce3613fefbe29a28e9d659dca3326e800593858e5758cad086eb802b3b766 \
+    --hash=sha256:50e1ea81a3bec537d00e076722dfdc48978a56ea24619d8153aa1f75b11796b9 \
+    --hash=sha256:ea69889a3c51702e9da5f5f441027ca934f7758f8926a4ed167b0d6877f092e8 \
+    --hash=sha256:dba27d59209fac703e7d5753af78c2af2c1cd1ed735f520ec76dc31c60a05815
