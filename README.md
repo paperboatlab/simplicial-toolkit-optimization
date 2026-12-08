@@ -13,7 +13,7 @@ params come from the catalog, so write only what the catalog can't say.
 ## Install
 
 ```sh
-paperboat toolkit install optimization --repo https://github.com/paperboatlab/simplicial-toolkit-optimization.git
+paperboat package install optimization   # from the index: the toolkit, JulixOptim.jl and the examples
 ```
 
 ## optimization.wasm

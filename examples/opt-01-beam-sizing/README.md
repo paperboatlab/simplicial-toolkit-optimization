@@ -34,12 +34,8 @@ Set `"options": { "display": "iter" }` to print the solver steps (`final` for on
 ## Run
 
 ```sh
-paperboat toolkit install optimization --repo https://github.com/paperboatlab/simplicial-toolkit-optimization.git
-paperboat run opt-01-beam-sizing
+paperboat package install optimization
+paperboat example open optimization/opt-01-beam-sizing
 ```
 
-Or from this folder:
-
-```sh
-paperboat run .
-```
+It opens read-only, where the package put it; Copy in Simplicial makes a copy you can change.

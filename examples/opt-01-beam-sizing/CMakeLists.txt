@@ -19,7 +19,7 @@ if(PAPERBOAT_ENGINE_DIR)
   set(PAPERBOAT_ENGINE_DIR "${PAPERBOAT_ENGINE_DIR}" CACHE PATH "Paperboat engine sources")
   add_subdirectory(${PAPERBOAT_ENGINE_DIR} paperboat EXCLUDE_FROM_ALL)
 else()
-  # An installed paperboat: its SDK, with the toolkits `paperboat toolkit install` built as
+  # An installed paperboat: its SDK, with the toolkits `paperboat package install` built as
   # paperboat::toolkit_<name> (paperboat#354).
   find_package(Paperboat 0.1 CONFIG REQUIRED)
   add_library(paperboat_warnings INTERFACE)
@@ -39,7 +39,7 @@ if(NOT TARGET paperboat::toolkit_optimization)
   endforeach()
 endif()
 if(NOT TARGET paperboat::toolkit_optimization)
-  message(FATAL_ERROR "The optimization toolkit is not installed (paperboat toolkit install optimization)")
+  message(FATAL_ERROR "The optimization toolkit is not installed (paperboat package install optimization)")
 endif()
 
 add_executable(paperboat-opt-beam main.cpp)
