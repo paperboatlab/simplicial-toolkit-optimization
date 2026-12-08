@@ -12,8 +12,11 @@
 
 namespace paperboat::toolkit::optimization {
 
-// A Step block: the path arrives, one solve, the path leaves by `out`. The signal outputs
-// carry the result to the rest of the flow.
+// A Step block: the path arrives, one solve, the path leaves by `out` a clock step later. The signal
+// outputs carry the result to the rest of the flow. It stays that one step because the board's monitors
+// (and the signal blocks) are read at the start of each clock step: a path that solved and reached Stop
+// in the same step ended the run with the board showing what was there before the solve, x = 0
+// (paperboat's QA of P8, B3).
 class SolveStep final : public Step {
  public:
   SolveStep(const Values& p, const Config& c, bool quadratic)
@@ -27,10 +30,11 @@ class SolveStep final : public Step {
 
   void enter(const Context&, const Values&) override {
     result_ = workspace_.solve(read_problem(file_, quadratic_));
-    solved_ = true;
+    ticks_ = 0;
   }
 
-  std::string tick(const Context&, const Values&) override { return solved_ ? "out" : ""; }
+  // the clock step it solved in, then out: the solution is on the board before the path moves on
+  std::string tick(const Context&, const Values&) override { return ++ticks_ > 1 ? "out" : ""; }
 
   Values outputs() const override {
     return {{"x", result_.x},
@@ -44,7 +48,7 @@ class SolveStep final : public Step {
   bool quadratic_;
   Options options_;
   Workspace workspace_;
-  bool solved_ = false;
+  int ticks_ = 0;  // ticks since it solved
   Result result_;
 };
 

@@ -26,8 +26,8 @@ min ½·xᵀHx + fᵀx   with   Aeq·x = beq,  lb ≤ x ≤ ub
 ```
 
 The solution is `x = [0.75, 0.25]`. The `qp` block is a Step block: the path arrives at
-`in`, the block solves once, and the path leaves by `out`. The graph and display read the
-`x` signal output.
+`in`, the block solves once, and the path leaves by `out` one clock step later, once the graph
+and display have read the `x` signal output.
 
 Set `"options": { "display": "iter" }` to print the solver steps (`final` for one line, `off` for silence).
 

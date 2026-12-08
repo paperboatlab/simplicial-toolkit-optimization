@@ -21,10 +21,11 @@ class SolveNlpStep final : public Step {
 
   void enter(const Context&, const Values&) override {
     result_ = workspace_.solve(read_nlp_problem(file_));
-    solved_ = true;
+    ticks_ = 0;
   }
 
-  std::string tick(const Context&, const Values&) override { return solved_ ? "out" : ""; }
+  // the clock step it solved in, then out, as qp and lp (solve_shared.hpp): its solution is on the board first
+  std::string tick(const Context&, const Values&) override { return ++ticks_ > 1 ? "out" : ""; }
 
   Values outputs() const override {
     return {{"x", result_.x},
@@ -37,7 +38,7 @@ class SolveNlpStep final : public Step {
   std::string file_;
   Options options_;
   NlpWorkspace workspace_;
-  bool solved_ = false;
+  int ticks_ = 0;  // ticks since it solved
   Result result_;
 };
 
