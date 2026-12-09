@@ -23,7 +23,8 @@ jobs:
       - name: Install build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build cmake g++ coinor-libipopt-dev
       - name: Configure
-        run: cmake -S simplicial/engine -B simplicial/engine/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPAPERBOAT_BUILD_TESTS=ON
+        # with Wasmtime's C API, as a release has it: the flow tests also load optimization.plugin.wasm (simplicial#412)
+        run: cmake -S simplicial/engine -B simplicial/engine/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPAPERBOAT_BUILD_TESTS=ON -DPAPERBOAT_WASMTIME="$(simplicial/scripts/wasmtime.sh)"
       - name: Build
         run: cmake --build simplicial/engine/build
       # the toolkit registry is the platform's toolkits.toml (simplicial#163): a paperboat checkout beside Simplicial's
@@ -41,6 +42,19 @@ jobs:
             test -x "$bin"
             nice -n 15 "$bin"
           done
+      # optimization.plugin.wasm (simplicial#412), built in the pinned image as the wasm job builds it: every fixture
+      # problem through its block, with the toolkit compiled in and with the plugin on Wasmtime, the same records
+      - name: The WebAssembly plugin's records, the compiled-in toolkit's
+        run: |
+          CONTAINER_ENGINE=docker wasm/build.sh "$RUNNER_TEMP/plugin" > /dev/null
+          bin=$(find simplicial/engine/build -name paperboat_optimization_flow_tests -type f | head -1)
+          export OPTIMIZATION_FIXTURES="$(echo examples/*/*.qp.json examples/*/*.lp.json wasm/problems/*.json)"
+          OPTIMIZATION_RECORDS="$RUNNER_TEMP/native.records" "$bin"
+          OPTIMIZATION_PLUGIN="$RUNNER_TEMP/plugin/optimization.plugin.wasm" OPTIMIZATION_RECORDS="$RUNNER_TEMP/plugin.records" "$bin"
+          test "$(grep -c ' done$' "$RUNNER_TEMP/native.records")" -ge 8  # every fixture that solves, and the cases' own
+          # each line names its case, node and time: the same lines, whatever order the cases ran in
+          diff -u <(sort "$RUNNER_TEMP/native.records") <(sort "$RUNNER_TEMP/plugin.records")
+          cat "$RUNNER_TEMP/plugin/optimization.plugin.wasm.sha256"
       # The C ABI natively, on the problems optimization.wasm is checked on (the wasm job compares the two)
       - name: The C ABI's results, native
         run: |
@@ -189,8 +203,9 @@ jobs:
           pattern: optimization-wasm-*
       - name: The same bytes on amd64 and arm64
         run: |
-          sha256sum optimization-wasm-*/optimization.wasm
+          sha256sum optimization-wasm-*/optimization.wasm optimization-wasm-*/optimization.plugin.wasm
           cmp optimization-wasm-amd64/optimization.wasm optimization-wasm-arm64/optimization.wasm
+          cmp optimization-wasm-amd64/optimization.plugin.wasm optimization-wasm-arm64/optimization.plugin.wasm
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -202,5 +217,6 @@ jobs:
           sha256sum optimization-wasm.tar.gz | cut -d' ' -f1 > optimization-wasm.tar.gz.sha256
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes ""
+          # and the toolkit's WebAssembly host plugin, which the index pins by its sha256 (simplicial#412)
           gh release upload "$GITHUB_REF_NAME" optimization.wasm optimization.wasm.sha256 optimization-wasm.tar.gz \
-            optimization-wasm.tar.gz.sha256 -R "$GITHUB_REPOSITORY" --clobber
+            optimization-wasm.tar.gz.sha256 optimization.plugin.wasm optimization.plugin.wasm.sha256 -R "$GITHUB_REPOSITORY" --clobber

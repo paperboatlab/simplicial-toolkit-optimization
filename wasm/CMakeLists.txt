@@ -44,3 +44,12 @@ target_include_directories(optimization PRIVATE "${toolkit}/include"
   "$<TARGET_PROPERTY:paperboat::toolkit,INTERFACE_INCLUDE_DIRECTORIES>")
 target_link_libraries(optimization PRIVATE osqpstatic nlohmann_json::nlohmann_json paperboat::wasm_options)
 target_link_options(optimization PRIVATE -mexec-model=reactor)
+
+# optimization.plugin.wasm (simplicial#412): the whole toolkit, its blocks and steps, as the engine's WebAssembly host
+# plugin (plugin ABI 1), from the same sources, flags and OSQP. Without Ipopt (Fortran), so `nlp` says it needs Ipopt,
+# as in a C++ station's module.
+file(GLOB blocks CONFIGURE_DEPENDS "${toolkit}/src/optimization/*/*.cpp")
+paperboat_add_toolkit_plugin(optimization_plugin NAME optimization
+  SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/plugin.cpp" "${toolkit}/src/register.cpp" "${toolkit}/src/solver.cpp" "${toolkit}/src/nlp.cpp" ${blocks}
+  INCLUDE_DIRS "${toolkit}/include" "${toolkit}/src"
+  LIBRARIES osqpstatic)

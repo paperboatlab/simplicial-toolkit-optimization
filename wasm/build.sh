@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # usage: wasm/build.sh [<out dir>] : build optimization.wasm (wasm/CMakeLists.txt) in paperboat's build image, pinned
 # by digest (paperboat's runtimes/wasm-build/runtime.toml), offline, so the module is the same bytes on every machine
-# and architecture. Writes <out dir>/optimization.wasm (default wasm/out) and prints its sha256. Needs podman or
+# and architecture. Writes <out dir>/optimization.wasm (default wasm/out) and prints its sha256, and the toolkit's
+# WebAssembly host plugin, <out dir>/optimization.plugin.wasm, with its sha256 beside it (simplicial#412). Needs podman or
 # docker; OSQP's and QDLDL's tarballs are fetched here, outside the container, and checked against their sha256.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 out=${1:-$here/out}
-image=ghcr.io/paperboatlab/paperboat-runtime-wasm-build@sha256:0532e3201248e4d1772c6d9c994e1b95af449e5ae3d7b74cc18d540a830fe6e6
+image=ghcr.io/paperboatlab/paperboat-runtime-wasm-build@sha256:0177b3247f9f5ca1091136e0c76555488a8711190d24734ca8348afc72d08879
 # OSQP v1.0.0 and the QDLDL it clones (v0.1.8): name, URL, sha256
 deps_list="osqp-v1.0.0.tar.gz https://github.com/osqp/osqp/archive/refs/tags/v1.0.0.tar.gz dd6a1c2e7e921485697d5e7cdeeb043c712526c395b3700601f51d472a7d8e48
 qdldl-v0.1.8.tar.gz https://github.com/osqp/qdldl/archive/refs/tags/v0.1.8.tar.gz ecf113fd6ad8714f16289eb4d5f4d8b27842b6775b978c39def5913f983f6daa"
@@ -26,5 +27,6 @@ done
     -DWASI_SDK_PREFIX="$WASI_SDK_PREFIX" -DCMAKE_BUILD_TYPE=Release -DPAPERBOAT_SDK="$PAPERBOAT_SDK" \
     -DOSQP_TARBALL=/deps/osqp-v1.0.0.tar.gz -DQDLDL_TARBALL=/deps/qdldl-v0.1.8.tar.gz >&2
   cmake --build /build --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}" >&2
-  cp /build/optimization.wasm /out/'
+  cp /build/optimization.wasm /build/optimization.plugin.wasm /out/'
 sha256sum "$out/optimization.wasm" | cut -d' ' -f1
+sha256sum "$out/optimization.plugin.wasm" | cut -d' ' -f1 > "$out/optimization.plugin.wasm.sha256"
