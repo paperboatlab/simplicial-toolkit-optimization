@@ -34,13 +34,24 @@ offline. Each release tag attaches `optimization.wasm` and `optimization-wasm.ta
 `Artifacts.toml`), each with its sha256. Nonlinear programs (`nlp`)
 aren't in it: Ipopt doesn't build for WebAssembly.
 
+## optimization.plugin.wasm
+
+The whole toolkit (its blocks and steps) as Simplicial's WebAssembly host plugin (plugin ABI 1,
+[simplicial#412](https://github.com/paperboatlab/simplicial/issues/412)), built by the same `wasm/build.sh` from the
+same sources, flags and OSQP (`wasm/plugin.cpp`, `paperboat_add_toolkit_plugin`). Paperboat's index pins it by
+sha256, so `paperboat package install` installs the toolkit with no compiler, and the scratchpad and Python and Julia
+stations run its blocks with the numbers a C++ station's module gives. `nlp` says it needs Ipopt there, as in a
+module. Each release tag attaches `optimization.plugin.wasm` and its sha256.
+
 ## CI
 
 The build job checks out `paperboatlab/simplicial` and runs the engine's tests with this
 toolkit overlaid; the validate job checks `toolkit.toml`; the plugin job installs it on an installed engine. The org
 site (paperboatlab.github.io) builds the docs.
 The wasm jobs build `optimization.wasm` on amd64 and arm64, check that the two are the same bytes and that
-they give the native build's results on `examples/` and `wasm/problems/`, and attach it to a tag's release.
+they give the native build's results on `examples/` and `wasm/problems/`, and attach it to a tag's release. They do
+the same for `optimization.plugin.wasm`. The build job also runs every fixture problem through the toolkit's block
+twice, compiled in and as the plugin on Wasmtime, and the two runs' records must be equal.
 
 ## Licence
 
