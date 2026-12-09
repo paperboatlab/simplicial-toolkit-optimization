@@ -52,7 +52,8 @@ jobs:
           OPTIMIZATION_RECORDS="$RUNNER_TEMP/native.records" "$bin"
           OPTIMIZATION_PLUGIN="$RUNNER_TEMP/plugin/optimization.plugin.wasm" OPTIMIZATION_RECORDS="$RUNNER_TEMP/plugin.records" "$bin"
           test "$(grep -c ' done$' "$RUNNER_TEMP/native.records")" -ge 8  # every fixture that solves, and the cases' own
-          diff -u "$RUNNER_TEMP/native.records" "$RUNNER_TEMP/plugin.records"
+          # each line names its case, node and time: the same lines, whatever order the cases ran in
+          diff -u <(sort "$RUNNER_TEMP/native.records") <(sort "$RUNNER_TEMP/plugin.records")
           cat "$RUNNER_TEMP/plugin/optimization.plugin.wasm.sha256"
       # The C ABI natively, on the problems optimization.wasm is checked on (the wasm job compares the two)
       - name: The C ABI's results, native
