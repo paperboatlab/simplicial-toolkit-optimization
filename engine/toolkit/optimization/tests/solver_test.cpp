@@ -199,7 +199,9 @@ TEST_CASE("fmincon fields read into an NLP, with x(1) translated") {
   REQUIRE(result.x.size() == 2);
   CHECK(std::abs(result.x[0] - 1.0) < 1e-4);
   CHECK(std::abs(result.x[1] - 1.0) < 1e-4);
-  CHECK(std::abs(result.objective - 1.0) < 1e-4);
+  // the line x1 + x2 = 2 only touches the disc x1^2 + x2^2 <= 2, at (1, 1): no interior, so Ipopt comes to it from
+  // inside at about sqrt(tol) and the objective (slope 2 there) is off by a little over 1e-4
+  CHECK(std::abs(result.objective - 1.0) < 1e-3);
   std::filesystem::remove(path);
 }
 

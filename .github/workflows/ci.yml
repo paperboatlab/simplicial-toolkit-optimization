@@ -32,6 +32,15 @@ jobs:
       - name: Test
         # in Simplicial's sandbox, as its own tests require (scripts/test.sh)
         run: BUILD_DIR=engine/build simplicial/scripts/test.sh
+      # The toolkit's own tests: their add_test is in the toolkit's folder, which Simplicial's ctest doesn't list, so each
+      # runs here (its solvers, and a solve in a run as the board shows it)
+      - name: The toolkit's tests
+        run: |
+          for t in paperboat_optimization_tests paperboat_optimization_flow_tests; do
+            bin=$(find simplicial/engine/build -name "$t" -type f | head -1)
+            test -x "$bin"
+            nice -n 15 "$bin"
+          done
       # The C ABI natively, on the problems optimization.wasm is checked on (the wasm job compares the two)
       - name: The C ABI's results, native
         run: |
