@@ -1,0 +1,3 @@
+{"fun": "100*(x(2) - x(1)^2)^2 + (1 - x(1))^2", "x0": [0, 0],
+ "nonlcon": {"c": ["x(1)^2 + x(2)^2 - 1"]},
+ "options": {"display": "off", "algorithm": "cobyla", "max_iter": 2000}}

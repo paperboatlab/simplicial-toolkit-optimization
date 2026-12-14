@@ -116,6 +116,13 @@ TEST_CASE("an LP solved as one step before Stop: the board shows its solution") 
   CHECK(std::abs(last_shown(out, "value").get<double>() - -13.0) < 1e-4);
 }
 
+TEST_CASE("an NLP solved as one step before Stop: NLopt's solution on the board (#19)") {
+  const auto out = run_flow("nlp", R"({"fun": "(x(1) - 1)^2 + (x(2) - 2)^2", "x0": [2, 0], "Aeq": [[1, 1]],
+                                       "beq": [2], "lb": [0, 0], "ub": [2, 2], "options": {"display": "off"}})");
+  check_close(last_shown(out, "shown"), {0.5, 1.5});
+  CHECK(std::abs(last_shown(out, "value").get<double>() - 0.5) < 1e-6);
+}
+
 // Every problem the toolkit is checked on (OPTIMIZATION_FIXTURES: the examples' and wasm/problems', as paths), each
 // through its block: what CI compares between the compiled-in toolkit and its WebAssembly plugin.
 TEST_CASE("every fixture problem through its block") {
@@ -125,7 +132,10 @@ TEST_CASE("every fixture problem through its block") {
   int ran = 0;
   for (std::string path; in >> path;) {
     const std::string name = fs::path(path).filename().string();
-    const std::string block = name.ends_with(".qp.json") ? "qp" : name.ends_with(".lp.json") ? "lp" : "";
+    const std::string block = name.ends_with(".qp.json")    ? "qp"
+                              : name.ends_with(".lp.json")  ? "lp"
+                              : name.ends_with(".nlp.json") ? "nlp"
+                                                            : "";
     if (block.empty()) continue;
     std::ifstream file(path);
     const std::string problem{std::istreambuf_iterator<char>(file), {}};

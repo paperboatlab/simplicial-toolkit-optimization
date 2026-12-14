@@ -1,5 +1,5 @@
 # The optional optimization toolkit: its manifest lets the engine discover this folder; it is
-# a separate target because it depends on OSQP. See include/paperboat/toolkit/optimization.hpp.
+# a separate target because it depends on OSQP and NLopt. See include/paperboat/toolkit/optimization.hpp.
 
 find_package(osqp QUIET CONFIG)
 option(PAPERBOAT_WITH_OPTIMIZATION "Build the optimization toolkit package (paperboat::toolkit_optimization)" ON)
@@ -27,8 +27,34 @@ else()
   set(PAPERBOAT_OSQP_TARGET osqpstatic)
 endif()
 
-# Ipopt is optional: without it the NLP block still registers and reports "needs Ipopt"; the
-# QP/LP blocks and the control MPC keep working.
+# NLopt 2.11.0 solves the nlp block everywhere (#19): natively, in a station's module and in JulixOptim's
+# optimization.wasm, the same pin in each. Found when it is that version (paperboat's build image carries it,
+# simplicial's build_wasm_deps.sh), else built from its pinned tarball: static, the library only, no contracted
+# multiply-add (NLopt's own default too), so a native solve gives the module's bits.
+find_package(NLopt 2.11.0 EXACT QUIET CONFIG)
+if(NLopt_FOUND)
+  set(PAPERBOAT_NLOPT_TARGET NLopt::nlopt)
+else()
+  include(FetchContent)
+  set(_pb_shared "${BUILD_SHARED_LIBS}")
+  set(BUILD_SHARED_LIBS OFF)
+  foreach(binding PYTHON OCTAVE MATLAB GUILE JAVA SWIG FORTRAN TESTS)
+    set(NLOPT_${binding} OFF)
+  endforeach()
+  FetchContent_Declare(nlopt
+    URL https://github.com/stevengj/nlopt/archive/refs/tags/v2.11.0.tar.gz
+    URL_HASH SHA256=53e552d83e9294d67db37f0f4a23f15933a9ef698485301a18b98b40004cf0de
+    DOWNLOAD_EXTRACT_TIMESTAMP ON)
+  FetchContent_MakeAvailable(nlopt)
+  set(BUILD_SHARED_LIBS "${_pb_shared}")
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(nlopt PRIVATE -ffp-contract=off)
+  endif()
+  set(PAPERBOAT_NLOPT_TARGET nlopt)
+endif()
+
+# Ipopt is an option natively, where it is installed: a problem asks for it with "algorithm": "ipopt". It can't
+# build for WebAssembly (its linear solvers are Fortran), so nothing else needs it.
 find_path(PAPERBOAT_IPOPT_INCLUDE_DIR IpIpoptApplication.hpp PATH_SUFFIXES coin)
 find_library(PAPERBOAT_IPOPT_LIBRARY ipopt)
 
@@ -41,7 +67,11 @@ add_library(paperboat::toolkit_optimization ALIAS paperboat_toolkit_optimization
 target_include_directories(paperboat_toolkit_optimization PUBLIC include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(paperboat_toolkit_optimization
   PUBLIC paperboat::toolkit
-  PRIVATE ${PAPERBOAT_OSQP_TARGET} paperboat_warnings)
+  PRIVATE ${PAPERBOAT_OSQP_TARGET} ${PAPERBOAT_NLOPT_TARGET} paperboat_warnings)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  # the toolkit's own doubles (the finite differences, the expressions) follow the source, as in the module
+  target_compile_options(paperboat_toolkit_optimization PRIVATE -ffp-contract=off)
+endif()
 if(PAPERBOAT_IPOPT_INCLUDE_DIR AND PAPERBOAT_IPOPT_LIBRARY)
   # Ubuntu's Ipopt headers want this from IpoptConfig.h, which they do not include.
   target_compile_definitions(paperboat_toolkit_optimization PRIVATE PAPERBOAT_HAS_IPOPT HAVE_CSTDDEF)
@@ -53,6 +83,9 @@ if(PAPERBOAT_BUILD_TESTS)
   add_executable(paperboat_optimization_tests tests/solver_test.cpp)
   target_include_directories(paperboat_optimization_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(paperboat_optimization_tests PRIVATE paperboat_toolkit_optimization Catch2::Catch2WithMain)
+  # the NLP problems NLopt and Ipopt are compared on, which CI also gives the module
+  target_compile_definitions(paperboat_optimization_tests PRIVATE
+    PAPERBOAT_OPTIMIZATION_PROBLEMS="${CMAKE_CURRENT_SOURCE_DIR}/tests/problems")
   add_test(NAME paperboat_optimization_tests COMMAND paperboat_optimization_tests)
   # the blocks in a Step flow, run by the core as a station runs them (QA of P8, B3)
   add_executable(paperboat_optimization_flow_tests tests/flow_test.cpp)
