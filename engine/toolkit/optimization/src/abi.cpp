@@ -9,7 +9,7 @@
 //   pb_opt_result_size()                       its length in bytes
 //   pb_opt_free(ptr)                           the problem's memory, which the host frees after every solve, an
 //                                              error's too (the result stays until the next solve)
-//   pb_opt_abi()                               1: this ABI
+//   pb_opt_abi()                               2: this ABI (1 had LP and QP only; 2 adds kind 2, NLP)
 //
 // The problem is the toolkit's fmincon-shaped JSON (docs/problems.rst), plus optional "x0" (a warm start) and in
 // "options": "eps_abs", "eps_rel", "max_iter", "polish" and "display" ("off" unless given). An NLP is the nlp block's
@@ -76,7 +76,7 @@ std::string solve(int kind, const std::string& text) {
 
 extern "C" {
 
-PB_EXPORT("pb_opt_abi") int pb_opt_abi() { return 1; }
+PB_EXPORT("pb_opt_abi") int pb_opt_abi() { return 2; }
 
 PB_EXPORT("pb_opt_alloc") char* pb_opt_alloc(std::size_t size) {
   return static_cast<char*>(std::malloc(size ? size : 1));

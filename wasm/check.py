@@ -35,7 +35,7 @@ class Module:
         inst = linker.instantiate(self.store, wasmtime.Module.from_file(e, path))
         self.x = inst.exports(self.store)
         self.x["_initialize"](self.store)  # a reactor: its constructors
-        assert self.x["pb_opt_abi"](self.store) == 1
+        assert self.x["pb_opt_abi"](self.store) == 2
 
     def solve(self, kind: str, text: bytes) -> dict:
         s, x = self.store, self.x
