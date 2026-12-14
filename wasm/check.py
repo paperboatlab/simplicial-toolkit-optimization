@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""usage: wasm/check.py <optimization.wasm> <lp|qp> <out.jsonl> <problem.json>... : solve each problem in the
+"""usage: wasm/check.py <optimization.wasm> <lp|qp|nlp> <out.jsonl> <problem.json>... : solve each problem in the
 module, in Wasmtime with the station engine's config (paperboat's module_cache_wasmtime.cpp), and write each result
 JSON without its solve_time to <out.jsonl>, one per line, as the toolkit's paperboat_optimization_abi
 (tests/abi_main.cpp) writes the native build's. What the solver prints goes to stdout. Needs `pip install
@@ -42,7 +42,7 @@ class Module:
         mem = x["memory"]
         ptr = x["pb_opt_alloc"](s, len(text))
         mem.write(s, text, ptr)
-        out = x["pb_opt_solve"](s, 1 if kind == "qp" else 0, ptr, len(text))
+        out = x["pb_opt_solve"](s, {"lp": 0, "qp": 1, "nlp": 2}[kind], ptr, len(text))
         size = x["pb_opt_result_size"](s)
         result = json.loads(bytes(mem.read(s, out, out + size)))
         x["pb_opt_free"](s, ptr)

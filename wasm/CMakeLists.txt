@@ -1,5 +1,5 @@
-# optimization.wasm (paperboat#260): the toolkit's QP and LP solves (src/solver.cpp, OSQP) behind a small C ABI
-# (src/abi.cpp), as a WASI reactor that JulixOptim.jl runs in Wasmtime. Built by wasm/build.sh in paperboat's
+# optimization.wasm (paperboat#260): the toolkit's QP, LP and NLP solves (src/solver.cpp, OSQP; src/nlp.cpp, NLopt)
+# behind a small C ABI (src/abi.cpp), as a WASI reactor that JulixOptim.jl runs in Wasmtime. Built by wasm/build.sh in paperboat's
 # pinned build image, against the engine's WebAssembly SDK there (PAPERBOAT_SDK) with its flags
 # (paperboat::wasm_options: C++ exceptions in the new encoding, no contracted multiply-add), offline: OSQP comes from
 # OSQP_TARBALL, checked against the same sha256 as the native toolkit's, and its QDLDL (v0.1.8, which OSQP clones
@@ -38,18 +38,22 @@ FetchContent_Declare(osqp URL "${OSQP_TARBALL}"
   URL_HASH SHA256=dd6a1c2e7e921485697d5e7cdeeb043c712526c395b3700601f51d472a7d8e48 DOWNLOAD_EXTRACT_TIMESTAMP ON)
 FetchContent_MakeAvailable(osqp)
 
-add_executable(optimization "${toolkit}/src/abi.cpp" "${toolkit}/src/solver.cpp")
+# NLopt 2.11.0 (#19): the image's, which simplicial's build_wasm_deps.sh built from the same pinned tarball (sha256
+# 53e552d8…) with the run core's flags, the library a station's module links; the native toolkit builds the same.
+find_package(NLopt 2.11.0 EXACT CONFIG REQUIRED PATHS "${PAPERBOAT_SDK}" NO_DEFAULT_PATH)
+
+add_executable(optimization "${toolkit}/src/abi.cpp" "${toolkit}/src/solver.cpp" "${toolkit}/src/nlp.cpp")
 set_target_properties(optimization PROPERTIES SUFFIX ".wasm")
 target_include_directories(optimization PRIVATE "${toolkit}/include"
   "$<TARGET_PROPERTY:paperboat::toolkit,INTERFACE_INCLUDE_DIRECTORIES>")
-target_link_libraries(optimization PRIVATE osqpstatic nlohmann_json::nlohmann_json paperboat::wasm_options)
+target_link_libraries(optimization PRIVATE osqpstatic NLopt::nlopt paperboat::toolkit nlohmann_json::nlohmann_json
+  paperboat::wasm_options)
 target_link_options(optimization PRIVATE -mexec-model=reactor)
 
 # optimization.plugin.wasm (simplicial#412): the whole toolkit, its blocks and steps, as the engine's WebAssembly host
-# plugin (plugin ABI 1), from the same sources, flags and OSQP. Without Ipopt (Fortran), so `nlp` says it needs Ipopt,
-# as in a C++ station's module.
+# plugin (plugin ABI 1), from the same sources, flags, OSQP and NLopt: `nlp` solves with NLopt, as natively.
 file(GLOB blocks CONFIGURE_DEPENDS "${toolkit}/src/optimization/*/*.cpp")
 paperboat_add_toolkit_plugin(optimization_plugin NAME optimization
   SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/plugin.cpp" "${toolkit}/src/register.cpp" "${toolkit}/src/solver.cpp" "${toolkit}/src/nlp.cpp" ${blocks}
   INCLUDE_DIRS "${toolkit}/include" "${toolkit}/src"
-  LIBRARIES osqpstatic)
+  LIBRARIES osqpstatic NLopt::nlopt)

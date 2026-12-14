@@ -5,7 +5,7 @@
 kind = "simplicial"
 app = "simplicial"
 name = "Nonlinear design (NLP)"
-description = "A nonlinear program solved as one step in a Step flow: Ipopt, the optimization toolkit"
+description = "A nonlinear program solved as one step in a Step flow: NLopt (SLSQP), the optimization toolkit"
 
 [[check]]
 name = "starter"

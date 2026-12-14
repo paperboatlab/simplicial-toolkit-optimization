@@ -73,7 +73,13 @@ struct Result {
 //
 //   { "fun": "...", "x0": n, "A": m×n, "b": m, "Aeq": k×n, "beq": k,
 //     "lb": n, "ub": n, "nonlcon": { "c": ["..."], "ceq": ["..."] },
-//     "options": { "tol": 1e-8, "max_iter": 500 } }
+//     "options": { "tol": 1e-8, "max_iter": 500, "algorithm": "slsqp" } }
+//
+// Solved by NLopt 2.11.0 (#19), the same natively, in a station's module and in JulixOptim's optimization.wasm.
+// `algorithm` is SLSQP unless the file names another: one of NLopt's by its name, with or without the prefix
+// ("mma", "cobyla", "LD_CCSAQ", ...), or "ipopt", natively where the toolkit was built with Ipopt. Gradients are
+// central differences. `tol` is NLopt's relative x and f tolerance and the constraints' tolerance; `max_iter`
+// bounds the objective's evaluations, which `iterations` counts.
 //
 //   min fun(x)  s.t.  A x <= b, Aeq x = beq, lb <= x <= ub,
 //                     c(x) <= 0, ceq(x) = 0
@@ -103,17 +109,24 @@ struct NlpProblem {
   int max_iter = 0;
   /// "off", "final" or "iter"; empty means "use the workspace's options".
   std::string display;
+  /// From the file's options: NLopt's algorithm, or "ipopt"; empty means SLSQP.
+  std::string algorithm;
 };
 
 // Read `file` as an NlpProblem. Throws std::runtime_error naming the key/name that does not fit.
 NlpProblem read_nlp_problem(const std::string& file);
 
-// True when the toolkit was built with Ipopt. Without it, the NLP workspace and block report a
-// clear "needs Ipopt" error; the rest of the toolkit still works.
+// The same, from the problem's JSON text; `at` names it in errors (optimization.wasm reads its problems this way).
+NlpProblem parse_nlp_problem(const std::string& text, const std::string& at = "problem");
+
+// True: NLopt solves every NLP (it was Ipopt, which some builds lacked).
 bool has_nlp();
 
-// A reusable NLP workspace (Ipopt). It rebuilds the Ipopt problem for each solve; warm starts
-// are passed through `x0`/the last solution.
+// True when the toolkit was built with Ipopt (natively, where it is installed): "algorithm": "ipopt" can be chosen.
+bool has_ipopt();
+
+// A reusable NLP workspace (NLopt, or Ipopt when a problem asks for it). It sets up the solver for each solve;
+// warm starts are passed through `x0`.
 class NlpWorkspace {
  public:
   explicit NlpWorkspace(Options options = {});

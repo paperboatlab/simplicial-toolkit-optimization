@@ -1,6 +1,6 @@
-// The nlp block: a nonlinear program from a JSON file, solved by Ipopt. A Step block: the path
-// arrives at `in`, one solve, the path leaves by `out`. Without Ipopt, `enter` throws a clear
-// "needs Ipopt" error.
+// The nlp block: a nonlinear program from a JSON file, solved by NLopt (SLSQP unless the file's "algorithm" names
+// another; "ipopt" natively where it is installed). A Step block: the path arrives at `in`, one solve, the path leaves
+// by `out`.
 
 #include <memory>
 #include <string>
@@ -54,7 +54,7 @@ Template nlp_program() {
   t.def.params = {{.id = "file", .type = "file"},
                   {.id = "tol", .default_value = 1e-7, .type = "number"},
                   {.id = "max_iter", .default_value = 500.0, .type = "number"}};
-  t.def.description = "Solves min f(x) with g_l <= g(x) <= g_u from a JSON file (Ipopt).";
+  t.def.description = "Solves min f(x) with g_l <= g(x) <= g_u from a JSON file (NLopt, SLSQP by default).";
   t.def.view = {.compact = false, .value = "{file}"};
   t.def.flows = {"step"};
   t.make_step = [](const Values& p, const Config& c) { return std::make_unique<SolveNlpStep>(p, c); };

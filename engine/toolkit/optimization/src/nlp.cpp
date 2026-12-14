@@ -1,5 +1,6 @@
-// The nonlinear program: JSON reading and the optional Ipopt workspace.
+// The nonlinear program: JSON reading, NLopt (#19) and, natively where it is installed, Ipopt.
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -23,6 +24,8 @@
 #include <IpSolveStatistics.hpp>
 #include <IpTNLP.hpp>
 #endif
+
+#include <nlopt.h>
 
 namespace paperboat::toolkit::optimization {
 namespace {
@@ -136,9 +139,15 @@ NlpProblem read_nlp_problem(const std::string& file) {
   if (file.empty()) throw std::runtime_error("needs a file: a JSON fmincon problem or an NLP with variables");
   std::ifstream in(file);
   if (!in) throw std::runtime_error("cannot open " + file);
+  std::stringstream text;
+  text << in.rdbuf();
+  return parse_nlp_problem(text.str(), file);
+}
+
+NlpProblem parse_nlp_problem(const std::string& text, const std::string& file) {
   nlohmann::json doc;
   try {
-    in >> doc;
+    doc = nlohmann::json::parse(text);
   } catch (const nlohmann::json::exception& err) {
     throw std::runtime_error(file + ": " + err.what());
   }
@@ -235,6 +244,12 @@ NlpProblem read_nlp_problem(const std::string& file) {
         problem.display = options["display"].get<std::string>();
     }
   }
+  // the solver, in either form
+  if (doc.contains("options") && doc["options"].is_object() && doc["options"].contains("algorithm")) {
+    const auto& algorithm = doc["options"]["algorithm"];
+    if (!algorithm.is_string()) throw std::runtime_error(file + ": \"algorithm\" must be a name (\"slsqp\", \"cobyla\", ...)");
+    problem.algorithm = algorithm.get<std::string>();
+  }
 
   // Compile the expressions once here so a bad name/operator fails at the file, not mid-solve.
   std::vector<std::string> names;
@@ -253,13 +268,32 @@ NlpProblem read_nlp_problem(const std::string& file) {
   return problem;
 }
 
-bool has_nlp() {
+bool has_nlp() { return true; }
+
+bool has_ipopt() {
 #ifdef PAPERBOAT_HAS_IPOPT
   return true;
 #else
   return false;
 #endif
 }
+
+namespace {
+
+std::string lowercase(std::string text) {
+  for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return text;
+}
+
+/// The summary line of `display = "final"` (and "iter"), as the solvers' blocks print it.
+void print_summary(const Result& result) {
+  std::cout << "optimization/nlp: " << result.status << " · objective " << result.objective << " · "
+            << result.iterations << " iterations · x = [";
+  for (std::size_t i = 0; i < result.x.size(); ++i) std::cout << (i ? ", " : "") << result.x[i];
+  std::cout << "]\n";
+}
+
+}  // namespace
 
 #ifdef PAPERBOAT_HAS_IPOPT
 
@@ -403,63 +437,285 @@ std::string status_of(Ipopt::ApplicationReturnStatus status) {
 
 }  // namespace
 
+
+namespace {
+
+Result solve_ipopt(const NlpProblem& problem, const Vector& x0, double tol, int max_iter, const std::string& display) {
+  std::vector<std::string> names;
+  names.reserve(problem.variables.size());
+  for (const auto& v : problem.variables) names.push_back(v.name);
+  std::vector<Expression> constraints;
+  constraints.reserve(problem.constraints.size());
+  for (const auto& c : problem.constraints) constraints.emplace_back(c.expression, names);
+
+  Ipopt::SmartPtr<NlpTNLP> nlp = new NlpTNLP(problem, std::move(constraints), x0);
+  Ipopt::SmartPtr<Ipopt::IpoptApplication> app = IpoptApplicationFactory();
+  app->Options()->SetNumericValue("tol", tol);
+  app->Options()->SetIntegerValue("max_iter", max_iter);
+  app->Options()->SetStringValue("hessian_approximation", "limited-memory");
+  app->Options()->SetIntegerValue("print_level", display == "iter" || display == "iter-detailed" ? 5 : 0);
+  app->Options()->SetStringValue("sb", "yes");
+  if (app->Initialize() != Ipopt::Solve_Succeeded) throw std::runtime_error("Ipopt failed to initialize");
+
+  const auto started = std::chrono::steady_clock::now();
+  const Ipopt::ApplicationReturnStatus status = app->OptimizeTNLP(nlp);
+  const auto finished = std::chrono::steady_clock::now();
+
+  Result result;
+  result.x = nlp->x();
+  result.objective = nlp->objective();
+  result.iterations = static_cast<double>(app->Statistics()->IterationCount());
+  result.solve_time = std::chrono::duration<double>(finished - started).count();
+  result.status = status_of(status);
+  return result;
+}
+
+}  // namespace
+
+#endif  // PAPERBOAT_HAS_IPOPT
+
+namespace {
+
+// NLopt (#19). Its algorithms by the names a problem file may give: NLopt's own ("LD_SLSQP"), without the prefix
+// ("slsqp"), or these short names.
+nlopt_algorithm algorithm_of(const std::string& given) {
+  static const std::pair<const char*, nlopt_algorithm> kShort[] = {
+      {"slsqp", NLOPT_LD_SLSQP},        {"mma", NLOPT_LD_MMA},
+      {"ccsaq", NLOPT_LD_CCSAQ},        {"cobyla", NLOPT_LN_COBYLA},
+      {"bobyqa", NLOPT_LN_BOBYQA},      {"newuoa", NLOPT_LN_NEWUOA_BOUND},
+      {"praxis", NLOPT_LN_PRAXIS},      {"neldermead", NLOPT_LN_NELDERMEAD},
+      {"nelder-mead", NLOPT_LN_NELDERMEAD}, {"sbplx", NLOPT_LN_SBPLX},
+      {"lbfgs", NLOPT_LD_LBFGS},        {"tnewton", NLOPT_LD_TNEWTON_PRECOND_RESTART},
+      {"isres", NLOPT_GN_ISRES},        {"direct", NLOPT_GN_DIRECT_L},
+      {"crs2", NLOPT_GN_CRS2_LM},       {"esch", NLOPT_GN_ESCH}};
+  const std::string name = lowercase(given);
+  if (name.empty()) return NLOPT_LD_SLSQP;
+  for (const auto& [short_name, algorithm] : kShort)
+    if (name == short_name) return algorithm;
+  std::string upper = given;
+  for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  if (upper.rfind("NLOPT_", 0) == 0) upper.erase(0, 6);
+  for (const char* prefix : {"", "LD_", "LN_", "GN_", "GD_"}) {
+    const int found = static_cast<int>(nlopt_algorithm_from_string((prefix + upper).c_str()));
+    if (found >= 0 && found < NLOPT_NUM_ALGORITHMS) return static_cast<nlopt_algorithm>(found);
+  }
+  throw std::runtime_error("\"algorithm\": \"" + given +
+                           "\" isn't one of NLopt's (slsqp, mma, ccsaq, cobyla, bobyqa, ... or NLopt's name, LD_SLSQP), nor \"ipopt\"");
+}
+
+/// NLopt's bounds: the files' 1e20 is no bound.
+double bound_for_nlopt(double value) {
+  if (value <= -kInf) return -HUGE_VAL;
+  if (value >= kInf) return HUGE_VAL;
+  return value;
+}
+
+// One side of a constraint as NLopt has it: sign * (g(x) - offset), <= 0 (an inequality) or = 0 (an equality).
+struct Side {
+  const Expression* g;
+  double offset;
+  double sign;
+};
+
+struct Callbacks {
+  const Expression* objective = nullptr;
+  std::vector<Side> inequalities;
+  std::vector<Side> equalities;
+  std::vector<double> scratch;  // x, moved one coordinate at a time
+  nlopt_opt opt = nullptr;
+  int evaluations = 0;
+  bool print = false;
+  std::string error;
+};
+
+// The central difference the Ipopt path takes: step 1e-6 * max(1, |x_j|).
+template <class F>
+void gradient(F&& f, unsigned n, const double* x, std::vector<double>& scratch, double* out, std::size_t stride) {
+  scratch.assign(x, x + n);
+  for (unsigned j = 0; j < n; ++j) {
+    const double h = 1e-6 * std::max(1.0, std::abs(x[j]));
+    scratch[j] = x[j] + h;
+    const double plus = f(scratch);
+    scratch[j] = x[j] - h;
+    const double minus = f(scratch);
+    scratch[j] = x[j];
+    out[static_cast<std::size_t>(j) * stride] = (plus - minus) / (2.0 * h);
+  }
+}
+
+double nlopt_objective(unsigned n, const double* x, double* grad, void* data) {
+  auto& cb = *static_cast<Callbacks*>(data);
+  try {
+    const auto f = [&](const std::vector<double>& at) { return (*cb.objective)(at); };
+    const double value = (*cb.objective)(std::span<const double>(x, n));
+    if (grad) gradient(f, n, x, cb.scratch, grad, 1);
+    ++cb.evaluations;
+    if (cb.print) {
+      std::ostringstream line;
+      line << std::setw(6) << cb.evaluations << "  " << std::setprecision(10) << value << "\n";
+      std::cout << line.str();
+    }
+    return value;
+  } catch (const std::exception& err) {
+    cb.error = err.what();
+    nlopt_force_stop(cb.opt);
+    return HUGE_VAL;
+  }
+}
+
+void nlopt_sides(const std::vector<Side>& sides, Callbacks& cb, unsigned m, double* result, unsigned n, const double* x,
+                 double* grad) {
+  try {
+    for (unsigned i = 0; i < m; ++i) {
+      const Side& side = sides[i];
+      const auto f = [&](const std::vector<double>& at) { return side.sign * ((*side.g)(at) - side.offset); };
+      result[i] = side.sign * ((*side.g)(std::span<const double>(x, n)) - side.offset);
+      if (grad) gradient(f, n, x, cb.scratch, grad + static_cast<std::size_t>(i) * n, 1);
+    }
+  } catch (const std::exception& err) {
+    cb.error = err.what();
+    nlopt_force_stop(cb.opt);
+  }
+}
+
+void nlopt_inequalities(unsigned m, double* result, unsigned n, const double* x, double* grad, void* data) {
+  auto& cb = *static_cast<Callbacks*>(data);
+  nlopt_sides(cb.inequalities, cb, m, result, n, x, grad);
+}
+
+void nlopt_equalities(unsigned m, double* result, unsigned n, const double* x, double* grad, void* data) {
+  auto& cb = *static_cast<Callbacks*>(data);
+  nlopt_sides(cb.equalities, cb, m, result, n, x, grad);
+}
+
+struct NloptHandle {
+  nlopt_opt opt;
+  ~NloptHandle() { nlopt_destroy(opt); }
+};
+
+Result solve_nlopt(const NlpProblem& problem, const Vector& x0, double tol, int max_iter, const std::string& display) {
+  const nlopt_algorithm algorithm = algorithm_of(problem.algorithm);
+  const unsigned n = static_cast<unsigned>(problem.variables.size());
+  std::vector<std::string> names;
+  names.reserve(n);
+  for (const auto& v : problem.variables) names.push_back(v.name);
+  const Expression objective(problem.objective, names);
+  std::vector<Expression> constraints;
+  constraints.reserve(problem.constraints.size());
+  for (const auto& c : problem.constraints) constraints.emplace_back(c.expression, names);
+
+  Callbacks cb;
+  cb.objective = &objective;
+  for (std::size_t i = 0; i < constraints.size(); ++i) {
+    const NlpConstraint& c = problem.constraints[i];
+    if (c.lower == c.upper) {
+      cb.equalities.push_back({&constraints[i], c.lower, 1.0});
+      continue;
+    }
+    if (c.upper < kInf) cb.inequalities.push_back({&constraints[i], c.upper, 1.0});
+    if (c.lower > -kInf) cb.inequalities.push_back({&constraints[i], c.lower, -1.0});
+  }
+
+  NloptHandle handle{nlopt_create(algorithm, n)};
+  if (!handle.opt) throw std::runtime_error("NLopt couldn't set up " + std::string(nlopt_algorithm_to_string(algorithm)));
+  cb.opt = handle.opt;
+  const std::string name = nlopt_algorithm_to_string(algorithm);
+  Vector lower(n), upper(n), x(n);
+  for (unsigned i = 0; i < n; ++i) {
+    lower[i] = bound_for_nlopt(problem.variables[i].lower);
+    upper[i] = bound_for_nlopt(problem.variables[i].upper);
+    x[i] = std::clamp(i < x0.size() ? x0[i] : problem.variables[i].initial, lower[i], upper[i]);
+  }
+  nlopt_set_lower_bounds(handle.opt, lower.data());
+  nlopt_set_upper_bounds(handle.opt, upper.data());
+  nlopt_set_min_objective(handle.opt, nlopt_objective, &cb);
+  const auto refuse = [&](const char* what, const char* choose) {
+    throw std::runtime_error("NLopt's " + name + " doesn't take " + what + ": choose " + choose);
+  };
+  if (!cb.inequalities.empty()) {
+    const Vector tolerances(cb.inequalities.size(), tol);
+    if (nlopt_add_inequality_mconstraint(handle.opt, static_cast<unsigned>(cb.inequalities.size()), nlopt_inequalities,
+                                         &cb, tolerances.data()) != NLOPT_SUCCESS)
+      refuse("inequality constraints", "slsqp (the default), cobyla, mma, ccsaq or isres");
+  }
+  if (!cb.equalities.empty()) {
+    const Vector tolerances(cb.equalities.size(), tol);
+    if (nlopt_add_equality_mconstraint(handle.opt, static_cast<unsigned>(cb.equalities.size()), nlopt_equalities, &cb,
+                                       tolerances.data()) != NLOPT_SUCCESS)
+      refuse("equality constraints", "slsqp (the default), cobyla or isres");
+  }
+  nlopt_set_xtol_rel(handle.opt, tol);
+  nlopt_set_ftol_rel(handle.opt, tol);
+  nlopt_set_maxeval(handle.opt, max_iter);
+  nlopt_srand(1);  // the stochastic algorithms (isres, crs2, esch): the same run every time, everywhere
+
+  cb.print = display == "iter" || display == "iter-detailed";
+  if (cb.print) std::cout << "optimization/nlp: NLopt " << name << "\n  eval  objective\n";
+  double value = 0.0;
+  const auto started = std::chrono::steady_clock::now();
+  const nlopt_result code = nlopt_optimize(handle.opt, x.data(), &value);
+  const auto finished = std::chrono::steady_clock::now();
+  if (!cb.error.empty()) throw std::runtime_error(cb.error);
+
+  // the largest constraint violation at the answer: NLopt keeps the bounds, not always the constraints
+  double violation = 0.0;
+  for (const Side& side : cb.inequalities)
+    violation = std::max(violation, side.sign * ((*side.g)(x) - side.offset));
+  for (const Side& side : cb.equalities) violation = std::max(violation, std::abs((*side.g)(x) - side.offset));
+  const bool feasible = violation <= std::max(10.0 * tol, 1e-6);
+
+  Result result;
+  result.x = x;
+  result.objective = value;
+  result.iterations = static_cast<double>(cb.evaluations);
+  result.solve_time = std::chrono::duration<double>(finished - started).count();
+  switch (code) {
+    case NLOPT_SUCCESS:
+    case NLOPT_STOPVAL_REACHED:
+    case NLOPT_FTOL_REACHED:
+    case NLOPT_XTOL_REACHED: result.status = feasible ? "solved" : "infeasible"; break;
+    case NLOPT_MAXEVAL_REACHED: result.status = "max iter"; break;
+    case NLOPT_MAXTIME_REACHED: result.status = "max time"; break;
+    case NLOPT_ROUNDOFF_LIMITED: result.status = feasible ? "solved (acceptable)" : "infeasible"; break;
+    case NLOPT_FAILURE: result.status = feasible ? "failed" : "infeasible"; break;
+    case NLOPT_INVALID_ARGS: {
+      const char* why = nlopt_get_errmsg(handle.opt);
+      result.status = std::string("invalid problem") + (why ? std::string(": ") + why : std::string{});
+      break;
+    }
+    case NLOPT_OUT_OF_MEMORY: result.status = "out of memory"; break;
+    case NLOPT_FORCED_STOP: result.status = "stopped"; break;
+    default: result.status = "nlopt status " + std::to_string(static_cast<int>(code));
+  }
+  return result;
+}
+
+}  // namespace
+
 struct NlpWorkspace::Impl {
   explicit Impl(Options o) : options(o) {}
   Options options;
 
   Result solve(const NlpProblem& problem, const Vector& x0) {
-    std::vector<std::string> names;
-    names.reserve(problem.variables.size());
-    for (const auto& v : problem.variables) names.push_back(v.name);
-    std::vector<Expression> constraints;
-    constraints.reserve(problem.constraints.size());
-    for (const auto& c : problem.constraints) constraints.emplace_back(c.expression, names);
-
-    Ipopt::SmartPtr<NlpTNLP> nlp = new NlpTNLP(problem, std::move(constraints), x0);
-    Ipopt::SmartPtr<Ipopt::IpoptApplication> app = IpoptApplicationFactory();
     const double tol = problem.tol > 0.0 ? problem.tol : (options.eps_abs > 0.0 ? options.eps_abs : 1e-7);
     const int max_iter = problem.max_iter > 0 ? problem.max_iter : (options.max_iter > 0 ? options.max_iter : 500);
-    app->Options()->SetNumericValue("tol", tol);
-    app->Options()->SetIntegerValue("max_iter", max_iter);
-    app->Options()->SetStringValue("hessian_approximation", "limited-memory");
-    std::string display = problem.display.empty() ? options.display : problem.display;
-    for (char& c : display) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    app->Options()->SetIntegerValue("print_level", display == "iter" || display == "iter-detailed" ? 5 : 0);
-    app->Options()->SetStringValue("sb", "yes");
-    if (app->Initialize() != Ipopt::Solve_Succeeded) throw std::runtime_error("Ipopt failed to initialize");
-
-    const auto started = std::chrono::steady_clock::now();
-    const Ipopt::ApplicationReturnStatus status = app->OptimizeTNLP(nlp);
-    const auto finished = std::chrono::steady_clock::now();
-
+    const std::string display = lowercase(problem.display.empty() ? options.display : problem.display);
     Result result;
-    result.x = nlp->x();
-    result.objective = nlp->objective();
-    result.iterations = static_cast<double>(app->Statistics()->IterationCount());
-    result.solve_time = std::chrono::duration<double>(finished - started).count();
-    result.status = status_of(status);
-    if (display != "off") {
-      std::cout << "optimization/nlp: " << result.status << " · objective " << result.objective
-                << " · " << result.iterations << " iterations · x = [";
-      for (std::size_t i = 0; i < result.x.size(); ++i) std::cout << (i ? ", " : "") << result.x[i];
-      std::cout << "]\n";
+    if (lowercase(problem.algorithm) == "ipopt") {
+#ifdef PAPERBOAT_HAS_IPOPT
+      result = solve_ipopt(problem, x0, tol, max_iter, display);
+#else
+      throw std::runtime_error(
+          "\"algorithm\": \"ipopt\" needs a native build with Ipopt (coinor-libipopt-dev); NLopt's slsqp, the default, "
+          "solves everywhere");
+#endif
+    } else {
+      result = solve_nlopt(problem, x0, tol, max_iter, display);
     }
+    if (display != "off") print_summary(result);
     return result;
   }
 };
-
-#else  // no Ipopt
-
-struct NlpWorkspace::Impl {
-  explicit Impl(Options o) : options(o) {}
-  Options options;
-
-  Result solve(const NlpProblem&, const Vector&) {
-    throw std::runtime_error("NLP needs Ipopt: build the optimization toolkit with Ipopt (coinor-libipopt-dev)");
-  }
-};
-
-#endif
 
 NlpWorkspace::NlpWorkspace(Options options) : impl_(std::make_unique<Impl>(options)) {}
 NlpWorkspace::~NlpWorkspace() = default;

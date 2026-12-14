@@ -3,7 +3,8 @@
 # by digest (paperboat's runtimes/wasm-build/runtime.toml), offline, so the module is the same bytes on every machine
 # and architecture. Writes <out dir>/optimization.wasm (default wasm/out) and prints its sha256, and the toolkit's
 # WebAssembly host plugin, <out dir>/optimization.plugin.wasm, with its sha256 beside it (simplicial#412). Needs podman or
-# docker; OSQP's and QDLDL's tarballs are fetched here, outside the container, and checked against their sha256.
+# docker; OSQP's and QDLDL's tarballs are fetched here, outside the container, and checked against their sha256. NLopt
+# 2.11.0 is the image's (simplicial's build_wasm_deps.sh, from the same pinned tarball as the native toolkit's).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
