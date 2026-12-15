@@ -55,8 +55,7 @@ endif()
 
 # Ipopt is an option natively, where it is installed: a problem asks for it with "algorithm": "ipopt". It can't
 # build for WebAssembly (its linear solvers are Fortran), so nothing else needs it.
-find_path(PAPERBOAT_IPOPT_INCLUDE_DIR IpIpoptApplication.hpp PATH_SUFFIXES coin)
-find_library(PAPERBOAT_IPOPT_LIBRARY ipopt)
+include(${CMAKE_CURRENT_SOURCE_DIR}/ipopt.cmake)
 
 # One folder per block: src/optimization/<block>/<block>.cpp. src/ holds the solver code the
 # blocks wrap, and register.cpp.
