@@ -1,3 +1,6 @@
+> [!NOTE]
+> Versions before 1.0.0 are pre-release software and may change.
+
 # simplicial-toolkit-optimization
 
 The optional optimization toolkit for [Paperboat](https://github.com/paperboatlab/paperboat): linear,
