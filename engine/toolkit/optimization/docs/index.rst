@@ -2,8 +2,8 @@ optimization
 ============
 
 The optional optimization toolkit for Paperboat: linear, quadratic and nonlinear programs on the
-Flow page, solved by `OSQP <https://osqp.org>`_ (Apache-2.0) and, optionally,
-`Ipopt <https://coin-or.github.io/Ipopt/>`_.
+Flow page, solved by `OSQP <https://osqp.org>`_ (Apache-2.0) and
+`NLopt <https://nlopt.readthedocs.io>`_ or, where it is installed, `Ipopt <https://coin-or.github.io/Ipopt/>`_.
 
 .. toctree::
    :maxdepth: 1

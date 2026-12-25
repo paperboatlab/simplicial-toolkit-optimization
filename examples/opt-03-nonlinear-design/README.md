@@ -1,7 +1,7 @@
 # opt-03-nonlinear-design
 
 A nonlinear program solved as one step in a Step flow, with the optional `optimization` toolkit
-and Ipopt.
+(NLopt).
 
 ```
 Start → Solve NLP → Stop
@@ -32,9 +32,6 @@ Set `"options": { "display": "iter" }` to print the solver steps (`final` for on
 ## Run
 
 ```sh
-sudo apt install coinor-libipopt-dev   # the NLP block needs Ipopt
 paperboat package install optimization
 paperboat example open optimization/opt-03-nonlinear-design
 ```
-
-Without Ipopt the block still registers and says `needs Ipopt`.
