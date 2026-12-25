@@ -6,7 +6,8 @@
 The optional optimization toolkit for [Paperboat](https://github.com/paperboatlab/paperboat): linear,
 quadratic and nonlinear programs on the Flow page (`lp`, `qp`, `nlp`), solved by
 [OSQP](https://osqp.org) and [NLopt](https://nlopt.readthedocs.io) (or, where it is installed,
-[Ipopt](https://coin-or.github.io/Ipopt/)), in MATLAB fmincon's field names. Its `Workspace` is also the per-step solver of the control toolkit's MPC.
+[Ipopt](https://coin-or.github.io/Ipopt/)), in MATLAB fmincon's field names. Its `Workspace` is
+also the per-step solver of the control toolkit's MPC.
 
 **Docs:** <https://paperboatlab.org/toolkits/optimization/>, also in the Help window (F1) of
 Paperboat. Their sources live with the code: `engine/toolkit/optimization/docs/` for the toolkit's
