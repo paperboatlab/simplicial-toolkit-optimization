@@ -5,8 +5,9 @@ Install
 
    paperboat package install optimization   # from the index: the toolkit, JulixOptim.jl and the examples
 
-It finds a system OSQP (``find_package(osqp)``) or fetches OSQP v1.0.0; ``nlp`` needs a build with
-Ipopt. A C++ station registers it next to the builtins:
+Built from source, it finds a system OSQP (``find_package(osqp)``) or fetches OSQP v1.0.0, and the same
+for NLopt 2.11.0. With Ipopt installed, a problem can ask for it with ``"algorithm": "ipopt"``. A C++
+station registers it next to the builtins:
 
 .. code-block:: cpp
 
