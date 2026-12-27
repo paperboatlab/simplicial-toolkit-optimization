@@ -370,11 +370,6 @@ void Workspace::restart() { impl_->cleanup(); }
 
 const Options& Workspace::options() const { return impl_->options; }
 
-void Workspace::set_options(const Options& options) {
-  impl_->options = options;
-  impl_->cleanup();
-}
-
 Result solve(const Problem& problem, const Options& options, const Vector& x0) {
   Workspace workspace(options);
   return workspace.solve(problem, x0);
