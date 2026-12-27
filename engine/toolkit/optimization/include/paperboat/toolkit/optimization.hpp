@@ -138,7 +138,6 @@ class NlpWorkspace {
   Result solve(const std::string& file, const Vector& x0 = {});
 
   const Options& options() const;
-  void set_options(const Options& options);
 
  private:
   struct Impl;
@@ -172,7 +171,6 @@ class Workspace {
   void restart();
 
   const Options& options() const;
-  void set_options(const Options& options);
 
  private:
   struct Impl;

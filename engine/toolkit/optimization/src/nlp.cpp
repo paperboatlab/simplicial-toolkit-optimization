@@ -728,6 +728,4 @@ Result NlpWorkspace::solve(const std::string& file, const Vector& x0) {
 
 const Options& NlpWorkspace::options() const { return impl_->options; }
 
-void NlpWorkspace::set_options(const Options& options) { impl_->options = options; }
-
 }  // namespace paperboat::toolkit::optimization
